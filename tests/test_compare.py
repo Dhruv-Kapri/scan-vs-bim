@@ -9,7 +9,7 @@ import open3d as o3d
 import pytest
 
 import scan_vs_bim.compare as compare
-from scan_vs_bim.compare import LOCAL_PLANE_MIN_EXTENT, RULES, VerdictRow, VerdictRules, aligned_faces, assign_patches, judge, judge_elements, local_plane, mesh_of, over_own_face, own_face_triangles, plane_vote, recut
+from scan_vs_bim.compare import LOCAL_PLANE_MIN_EXTENT, RECUT_FIELDS, RULES, VerdictRow, VerdictRules, aligned_faces, assign_patches, judge, judge_elements, local_plane, mesh_of, over_own_face, own_face_triangles, plane_vote, recut, verdict_counts
 from scan_vs_bim.load import ElementMesh
 
 
@@ -148,7 +148,8 @@ def test_a_wall_on_the_loa30_boundary_reads_ok_or_shifted_at_the_offset(offset: 
 def test_a_wall_scanned_from_both_sides_keeps_only_its_room_facing_points() -> None:
     rng = np.random.default_rng(0)
     room_face, back = scan_plane(rng, 0.1), scan_plane(rng, 0.0)  # the neighbouring room's surface lies on the wall's back face
-    row = judge_first([element(0, 0.1, 0, 5, 0, 3)], [], [room_face, back], BOUNDARY_BOX)
+    # no floor is scanned, so with `side_shown` (#45, the default) no side is shown: this pins the rule before #45; its #45 twin, with floors, is further down
+    row = judge_first([element(0, 0.1, 0, 5, 0, 3)], [], [room_face, back], BOUNDARY_BOX, replace(RULES, side_shown=False))
     assert (row["verdict"], row["point_count"], row["points_other_side"]) == ("OK", len(room_face), len(back))
     assert row["reference_side"] == "+x" and row["room_facing_sides"] == 1
 
@@ -235,7 +236,7 @@ def test_the_use_mask_decides_which_points_count_and_which_are_reported_left_out
 
 # The wall side test with `side_shown` (#45, #27): a point may take a side from its own free space only if the scan shows the space on that side. Floors at z = -0.15 lie
 # outside the band (no floor point is counted as the wall's) but inside the wall's occupancy grid, where they show which spaces were scanned.
-SHOWN: VerdictRules = replace(RULES, side_shown=True)
+SHOWN: VerdictRules = RULES  # side_shown on: the default since #47
 
 
 def floor(rng: np.random.Generator, x0: float, x1: float) -> np.ndarray:
@@ -272,6 +273,12 @@ def test_a_scanned_neighbouring_room_still_drops_the_back_of_the_wall() -> None:
 
 def test_the_tolerance_is_the_usibd_loa30_bound_not_a_tuning_value() -> None:
     assert RULES.tol == 0.015  # USIBD LOA30: at most 15 mm at 2 sigma
+
+
+def test_the_rules_accepted_on_the_held_out_rooms_are_on_by_default() -> None:
+    # #47: room B is re-reported with #45's side test fix and #46's local plane, so a caller of the defaults cannot leave either out
+    assert RULES.side_shown is True
+    assert RULES.local_plane_min_extent == LOCAL_PLANE_MIN_EXTENT
 
 
 def test_a_door_like_element_is_taken_across_its_thinnest_plan_axis_not_z() -> None:
@@ -323,6 +330,37 @@ def test_recut_gives_what_assign_patches_gives_from_the_same_measurement(room: t
     assert_same(recut(measured, scope, points, *room, recut_to), expected)
 
 
+def changed_value(value: Any) -> Any:
+    """A clearly different value of the same kind: bool negated, number doubled, None given a number (and a number None), a tuple emptied (or given one entry)."""
+    if isinstance(value, bool):
+        return not value
+    if value is None:
+        return LOCAL_PLANE_MIN_EXTENT
+    if isinstance(value, (int, float)):
+        return value * 2
+    if isinstance(value, tuple):
+        return () if value else (1.0,)
+    raise AssertionError(f"no change defined for {value!r}")
+
+
+def test_recut_fields_cover_both_rule_groups() -> None:
+    assert any(f.startswith("own_face") for f in RECUT_FIELDS) and any(f.startswith("local_plane") for f in RECUT_FIELDS)
+
+
+# `recut` reuses a `Measurement`, so `measure` (the expensive step) must not read any of RECUT_FIELDS. A wall and a large slab (past local_plane_min_extent) are in scope, so both rule groups have something to act on.
+@pytest.mark.parametrize("field", RECUT_FIELDS)
+def test_measure_ignores_every_recut_field(field: str) -> None:
+    rng = np.random.default_rng(0)
+    wall, slab = element(0, 0.1, 0, 5, 0, 3), element(-1, 9, -1, 6, -0.15, 0, "IfcSlab", "slab")
+    xy = np.column_stack([rng.uniform(-1, 9, 4000), rng.uniform(-1, 6, 4000), rng.normal(0, 0.003, 4000)]).astype(np.float32)
+    points = np.concatenate([scan_plane(rng, 0.1, 4.3, 4.9), scan_plane(rng, 0.1, 5.02, 5.11), xy])
+    changed = replace(RULES, **{field: changed_value(getattr(RULES, field))})
+    assert changed != RULES
+    same = assign_patches([wall, slab], [], points, *SLAB_ROOM, RULES).measurement
+    other = assign_patches([wall, slab], [], points, *SLAB_ROOM, changed).measurement
+    assert_same(other, same, f"measurement under {field}")
+
+
 @pytest.mark.parametrize("changed", [pytest.param(replace(RULES, tol=0.02), id="tol"), pytest.param(replace(RULES, band=0.2), id="band")])
 def test_recut_refuses_a_change_of_a_rule_the_measurement_depends_on(changed: VerdictRules) -> None:
     scope = [element(0, 0.1, 0, 5, 0, 3)]
@@ -368,7 +406,8 @@ SLAB_ROOM: tuple[np.ndarray, np.ndarray] = (np.array([-1.0, -1.0, -1.0]), np.arr
 TILT: float = float(np.tan(np.radians(0.1)))  # the 0.1 degrees of 03d's floor and ceiling ramp
 
 
-PLANE: VerdictRules = replace(RULES, local_plane_min_extent=LOCAL_PLANE_MIN_EXTENT)  # the local plane on (off in RULES until #47)
+PLANE: VerdictRules = RULES  # the local plane on (the default since #47)
+NO_PLANE: VerdictRules = replace(RULES, local_plane_min_extent=None)  # the rule before #46
 
 
 def tilted_top(length: float, width: float, tilt: float = TILT, raised: float = 0.0, rules: VerdictRules | None = None) -> VerdictRow:
@@ -384,7 +423,7 @@ def test_a_large_slabs_tilt_is_absorbed_and_reported() -> None:
     assert row["verdict"] == "OK" and abs(row["median_signed_offset_mm"]) < 1
     assert abs(float(row["plane_tilt_deg"]) - 0.1) < 0.01
     assert abs(float(row["plane_gx_mm_per_m"]) - 1000 * TILT) < 0.05 and abs(float(row["plane_gy_mm_per_m"])) < 0.05
-    without = tilted_top(20, 10, rules=RULES)
+    without = tilted_top(20, 10, rules=NO_PLANE)
     assert without["verdict"] == "not confirmed" and without["share_within_tol"] < RULES.min_frac_ok  # the tilt alone fails the slab: the test discriminates
 
 
@@ -396,7 +435,7 @@ def test_a_level_offset_of_a_large_slab_still_reads_shifted() -> None:
 def test_a_slab_below_the_large_extent_gets_no_plane_and_is_judged_as_before() -> None:
     row = tilted_top(4, 3)
     assert (row["plane_gx_mm_per_m"], row["plane_gy_mm_per_m"], row["plane_tilt_deg"]) == ("", "", "")
-    assert row == tilted_top(4, 3, rules=RULES)
+    assert row == tilted_top(4, 3, rules=NO_PLANE)
 
 
 def test_local_plane_needs_the_minimum_number_of_counting_cells() -> None:
@@ -404,3 +443,14 @@ def test_local_plane_needs_the_minimum_number_of_counting_cells() -> None:
     s = np.zeros(len(xy))
     assert local_plane(xy, s) is not None
     assert local_plane(xy, s, replace(RULES, local_plane_min_cells=10)) is None
+
+
+def test_verdict_counts_tallies_the_three_verdicts_and_keeps_the_empty_ones() -> None:
+    rows = [{"verdict": v} for v in ("OK", "OK", "shifted", "not confirmed", "OK")]
+    assert verdict_counts(rows) == {"OK": 3, "shifted": 1, "not confirmed": 1}
+    assert verdict_counts([{"verdict": "OK"}]) == {"OK": 1, "shifted": 0, "not confirmed": 0}
+
+
+def test_local_plane_columns_are_mm_per_m_and_degrees() -> None:
+    plane = compare.LocalPlane(gx=0.002, gy=-0.004, x0=0.0, y0=0.0, n_cells=5)
+    assert plane.columns() == {"plane_gx_mm_per_m": 2.0, "plane_gy_mm_per_m": -4.0, "plane_tilt_deg": plane.tilt_deg}
