@@ -131,6 +131,10 @@ The benchmark:
     pure moves left the numbers unchanged;
   - each rule fix meets its pre-stated acceptance on the held-out rooms;
   - room B re-reported after the fixes.
+  All four hold: 137 of 137 samples in [phase-1-results.md](phase-1-results.md) (building samples 26 of 37,
+  all 82 of 137 by 05a's thresholds); #33 closed with 03a, 03b, 03c and 05b re-run byte-identical; #45 and #46
+  accepted on 03c's held-out rooms; room B re-reported (#47): the Phase 0.5 gate numbers did not move (perturbed
+  model 3 of 5, hand check 14 of 20).
 
 ## 2. Compare (weeks 3-5)
 

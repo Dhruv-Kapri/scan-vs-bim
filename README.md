@@ -3,11 +3,11 @@
 *Does the building match its model? Align a laser scan to its BIM model, flag every element that moved,
 went missing or was never built, and put a carbon number on the difference.*
 
-> **Status: Phase 1 under way.** Phases 0 and 0.5 are done: notebooks `00`-`05c` run the alignment, per-element
+> **Status: Phase 1 done.** Phases 0 and 0.5 are done: notebooks `00`-`05c` run the alignment, per-element
 > comparison, BCF report and carbon prototypes on the CRAS lab, and the Phase 0.5 validation gate failed, written up
 > as a [negative result](docs/phase-0.5-negative-result.md). Phase 1 moved the stage logic into the `scan_vs_bim`
 > package (register, compare, benchmark and helpers) and ran the registration benchmark on all 137 PC2Model
-> samples ([results](docs/phase-1-results.md)). The web viewer and map (stage 4) are not built. The
+> samples, and re-reported room B after the verdict-rule fixes ([results](docs/phase-1-results.md)). The web viewer and map (stage 4) are not built. The
 > [roadmap](docs/roadmap.md) says what is built and in what order.
 
 ## The problem

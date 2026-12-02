@@ -5,9 +5,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Status
 
 Phases 0 (setup) and 0.5 (explore, notebooks `00`-`05`) done. The 0.5 gate failed after the tuning week and
-is written up as a negative result (`docs/phase-0.5-negative-result.md`). Phase 1 (package and align) is under way:
-the stage logic lives in `src/scan_vs_bim` (register, compare, benchmark and the rest) with tests in `tests/`, and the
-registration benchmark has run on all 137 PC2Model samples (`docs/phase-1-results.md`). The repo also holds the plan
+is written up as a negative result (`docs/phase-0.5-negative-result.md`). Phase 1 (package and align) is done: the
+stage logic lives in `src/scan_vs_bim` (register, compare, benchmark and the rest) with tests in `tests/`, the
+registration benchmark has run on all 137 PC2Model samples, and room B is re-reported after the rule fixes
+(`docs/phase-1-results.md`). Phase 2 is being re-planned. The repo also holds the plan
 (`README.md`), the phased plan with "done when" criteria (`docs/roadmap.md`), the dataset survey
 (`docs/data-sources.md`) and the research framing (`docs/research-outline.md`). Read the roadmap before starting any
 work; record new commands here.
